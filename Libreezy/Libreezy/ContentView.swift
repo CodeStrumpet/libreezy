@@ -8,7 +8,17 @@ struct ContentView: View {
     var body: some View {
         Group {
             if authStatus == .authorized || authStatus == .limited {
-                LibraryView()
+                TabView {
+                    LibraryView()
+                        .tabItem {
+                            Label("Library", systemImage: "photo.on.rectangle")
+                        }
+                    
+                    AlbumListView()
+                        .tabItem {
+                            Label("Albums", systemImage: "rectangle.stack")
+                        }
+                }
             } else {
                 OnboardingView(authStatus: $authStatus)
             }

@@ -7,9 +7,18 @@ public final class AssetFetch {
     
     public func fetchAssets(
         query: PHFetchOptions? = nil,
+        mediaType: PHAssetMediaType? = nil,
         limit: Int = 0
     ) -> [LibreezyAsset] {
         let options = query ?? PHFetchOptions()
+        if let mediaType = mediaType {
+            let mediaTypePredicate = NSPredicate(format: "mediaType = %d", mediaType.rawValue)
+            if let existingPredicate = options.predicate {
+                 options.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [existingPredicate, mediaTypePredicate])
+            } else {
+                 options.predicate = mediaTypePredicate
+            }
+        }
         if limit > 0 {
             options.fetchLimit = limit
         }
@@ -35,6 +44,39 @@ public final class AssetFetch {
         let result = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: options)
         
         var assets: [LibreezyAsset] = []
+        result.enumerateObjects { phAsset, _, _ in
+            assets.append(LibreezyAsset(phAsset: phAsset))
+        }
+        return assets
+    }
+    
+    public func fetchCollections(type: PHAssetCollectionType, subtype: PHAssetCollectionSubtype) -> [LibreezyCollection] {
+        let result = PHAssetCollection.fetchAssetCollections(with: type, subtype: subtype, options: nil)
+        var collections: [LibreezyCollection] = []
+        
+        result.enumerateObjects { collection, _, _ in
+            // Filter out empty albums if desired, or just return all
+            // For smart albums, some might be irrelevant (e.g. Hidden), but we'll return what's asked.
+            // Note: estimatedAssetCount can be NSNotFound, so we might want to check strict count if needed,
+            // but that's expensive. 'estimatedAssetCount' is fast.
+            collections.append(LibreezyCollection(phCollection: collection))
+        }
+        return collections
+    }
+    
+    public func fetchAssets(in collection: LibreezyCollection, mediaType: PHAssetMediaType? = nil, limit: Int = 0) -> [LibreezyAsset] {
+        let options = PHFetchOptions()
+        if let mediaType = mediaType {
+            options.predicate = NSPredicate(format: "mediaType = %d", mediaType.rawValue)
+        }
+        if limit > 0 {
+            options.fetchLimit = limit
+        }
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        
+        let result = PHAsset.fetchAssets(in: collection.phCollection, options: options)
+        var assets: [LibreezyAsset] = []
+        
         result.enumerateObjects { phAsset, _, _ in
             assets.append(LibreezyAsset(phAsset: phAsset))
         }

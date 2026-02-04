@@ -28,4 +28,19 @@ public final class LibreezyAsset: Sendable, Identifiable {
             pixelSize: CGSize(width: phAsset.pixelWidth, height: phAsset.pixelHeight)
         )
     }
+    
+    public var isFavorite: Bool {
+        phAsset.isFavorite
+    }
+    
+    public var mediaSubtypes: PHAssetMediaSubtype {
+        phAsset.mediaSubtypes
+    }
+}
+
+public struct LibreezyExtendedMetadata: Sendable {
+    public let filename: String
+    public let fileSize: Int64
+    public let fps: Double?
+    public let codec: String? // e.g. HEVC, JPEG
 }

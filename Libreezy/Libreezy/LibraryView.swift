@@ -11,27 +11,108 @@ struct LibraryView: View {
     @EnvironmentObject var clientWrapper: ClientWrapper
     @State private var assets: [LibreezyAsset] = []
     
+    // Optional collection to filter by (if nil, show all)
+    var collection: LibreezyCollection?
+    
     let columns = [
         GridItem(.adaptive(minimum: 100), spacing: 2)
     ]
     
+    enum ViewMode {
+        case grid
+        case table
+    }
+    
+    @State private var viewMode: ViewMode = .grid
     @State private var showingSystemPicker = false
+    
+    // Filtering
+    @State private var filter: LibreezyMediaType? = nil
+    
+    // Selection
+    @State private var isSelectionMode = false
+    @State private var selectedAssetIds: Set<String> = []
     
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 2) {
-                    ForEach(assets) { asset in
-                        NavigationLink(destination: AssetDetailView(asset: asset)) {
-                            AssetThumbnail(asset: asset)
+            Group {
+                if viewMode == .grid {
+                    ScrollView {
+                        LazyVGrid(columns: columns, spacing: 2) {
+                            ForEach(assets) { asset in
+                                ZStack(alignment: .bottomTrailing) {
+                                    if isSelectionMode {
+                                        AssetThumbnail(asset: asset)
+                                            .onTapGesture { toggleSelection(for: asset) }
+                                    } else {
+                                        NavigationLink(destination: AssetDetailView(asset: asset)) {
+                                            AssetThumbnail(asset: asset)
+                                        }
+                                    }
+                                    
+                                    if isSelectionMode {
+                                        Image(systemName: selectedAssetIds.contains(asset.id) ? "checkmark.circle.fill" : "circle")
+                                            .foregroundColor(selectedAssetIds.contains(asset.id) ? .blue : .white)
+                                            .background(Circle().fill(Color.black.opacity(0.3)))
+                                            .padding(4)
+                                    }
+                                }
+                            }
                         }
                     }
+                } else {
+                    AlbumDetailTable(assets: assets, isSelectionMode: isSelectionMode, selectedAssetIds: $selectedAssetIds)
                 }
             }
-            .navigationTitle("Library")
+            .navigationTitle(navigationTitle)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     HStack {
+                         // Selection Toggle
+                        Button {
+                            isSelectionMode.toggle()
+                            if !isSelectionMode {
+                                selectedAssetIds.removeAll()
+                            }
+                        } label: {
+                            Text(isSelectionMode ? "Done" : "Select")
+                        }
+                        
+                        if isSelectionMode {
+                            // Select All / Deselect All
+                            Menu {
+                                Button("Select All") {
+                                    let allIds = assets.map(\.id)
+                                    selectedAssetIds = Set(allIds)
+                                }
+                                Button("Deselect All") {
+                                    selectedAssetIds.removeAll()
+                                }
+                            } label: {
+                                Image(systemName: "checklist")
+                            }
+                        }
+                        
+                         // Filter Menu
+                        Menu {
+                            Picker("Filter", selection: $filter) {
+                                Text("All Media").tag(LibreezyMediaType?.none)
+                                Divider()
+                                Text("Photos Only").tag(LibreezyMediaType?.some(.image))
+                                Text("Videos Only").tag(LibreezyMediaType?.some(.video))
+                            }
+                        } label: {
+                            Image(systemName: filter == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        }
+                        
+                        // View Mode Toggle
+                        Picker("View Mode", selection: $viewMode) {
+                            Image(systemName: "square.grid.2x2").tag(ViewMode.grid)
+                            Image(systemName: "list.bullet").tag(ViewMode.table)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 100)
+                        
                         Button {
                             showingSystemPicker = true
                         } label: {
@@ -54,34 +135,50 @@ struct LibraryView: View {
             .task {
                 await loadAssets()
             }
+            .onChange(of: filter) { _ in
+                Task { await loadAssets() }
+            }
             .refreshable {
                 await loadAssets()
             }
         }
     }
     
+    private var navigationTitle: String {
+        if isSelectionMode && !selectedAssetIds.isEmpty {
+            return "\(selectedAssetIds.count) Selected"
+        }
+        return collection?.title ?? "Library"
+    }
+    
+    private func toggleSelection(for asset: LibreezyAsset) {
+        if selectedAssetIds.contains(asset.id) {
+            selectedAssetIds.remove(asset.id)
+        } else {
+            selectedAssetIds.insert(asset.id)
+        }
+    }
+    
     private func loadAssets(ids: [String]? = nil) async {
         do {
             if let ids = ids {
-                // If IDs provided (from picker), fetch those specifically
+                // If IDs provided (from picker), fetch those specifically (ignoring filter for simplicity, or should applied?)
+                // Usually picker result is explicit.
                 let results = try await clientWrapper.client.fetchAssets(localIdentifiers: ids)
-                // If we are "searching", we might want to just show these?
-                // Or prepend them? For now, let's just show these to verify "Search" works.
-                // Or maybe we should append?
-                // User expectation: "Search" -> Select result -> See result.
-                // Replacing the list seems appropriate for a "search mode" or just navigating to them?
-                // The task said "display/navigate".
-                // Replacing `assets` is simplest to show the selection.
                 assets = results
+            } else if let collection = collection {
+                // If viewing a specific album
+                assets = try await clientWrapper.client.fetchAssets(in: collection, filter: filter)
             } else {
-                // Default fetch
-                assets = try await clientWrapper.client.fetchAssets(query: nil, pageSize: 0)
+                // Default fetch (All Photos)
+                assets = try await clientWrapper.client.fetchAssets(query: nil, filter: filter, pageSize: 0)
             }
         } catch {
             print("Failed to fetch assets: \(error)")
         }
     }
 }
+
 
 struct ManageAccessButton: View {
     @EnvironmentObject var clientWrapper: ClientWrapper
