@@ -15,6 +15,8 @@ struct LibraryView: View {
         GridItem(.adaptive(minimum: 100), spacing: 2)
     ]
     
+    @State private var showingSystemPicker = false
+    
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -29,8 +31,25 @@ struct LibraryView: View {
             .navigationTitle("Library")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    ManageAccessButton()
+                    HStack {
+                        Button {
+                            showingSystemPicker = true
+                        } label: {
+                            Label("Search", systemImage: "magnifyingglass")
+                        }
+                        ManageAccessButton()
+                    }
                 }
+            }
+            .sheet(isPresented: $showingSystemPicker) {
+                SystemPicker(isPresented: $showingSystemPicker) { identifiers in
+                    Task {
+                        await loadAssets(ids: identifiers)
+                    }
+                }
+                #if os(macOS)
+                .frame(minWidth: 800, minHeight: 600)
+                #endif
             }
             .task {
                 await loadAssets()
@@ -41,10 +60,23 @@ struct LibraryView: View {
         }
     }
     
-    private func loadAssets() async {
+    private func loadAssets(ids: [String]? = nil) async {
         do {
-            // Fetch all sorted by date desc
-            assets = try await clientWrapper.client.fetchAssets(query: nil, pageSize: 0)
+            if let ids = ids {
+                // If IDs provided (from picker), fetch those specifically
+                let results = try await clientWrapper.client.fetchAssets(localIdentifiers: ids)
+                // If we are "searching", we might want to just show these?
+                // Or prepend them? For now, let's just show these to verify "Search" works.
+                // Or maybe we should append?
+                // User expectation: "Search" -> Select result -> See result.
+                // Replacing the list seems appropriate for a "search mode" or just navigating to them?
+                // The task said "display/navigate".
+                // Replacing `assets` is simplest to show the selection.
+                assets = results
+            } else {
+                // Default fetch
+                assets = try await clientWrapper.client.fetchAssets(query: nil, pageSize: 0)
+            }
         } catch {
             print("Failed to fetch assets: \(error)")
         }
@@ -97,6 +129,8 @@ struct AssetThumbnail: View {
     let asset: LibreezyAsset
     @EnvironmentObject var clientWrapper: ClientWrapper
     @State private var image: PlatformImage?
+    
+    @Environment(\.displayScale) var displayScale
     
     var body: some View {
         ZStack {
@@ -151,11 +185,12 @@ struct AssetThumbnail: View {
     
     private func loadThumbnail() async {
         do {
-            // Request a small thumbnail
+            // Request a thumbnail with correct pixel density
+            let dimension: CGFloat = 200 * displayScale
             let result = try await clientWrapper.client.readImage(
                 asset: asset,
-                targetSize: CGSize(width: 200, height: 200),
-                options: .init(deliveryMode: .fast)
+                targetSize: CGSize(width: dimension, height: dimension),
+                options: .init(deliveryMode: .highQuality)
             )
             self.image = result.image
         } catch {
@@ -170,3 +205,82 @@ struct AssetThumbnail: View {
         return formatter.string(from: duration) ?? ""
     }
 }
+
+import PhotosUI
+
+#if os(iOS)
+struct SystemPicker: UIViewControllerRepresentable {
+    @Binding var isPresented: Bool
+    let onAssetsPicked: ([String]) -> Void
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.selectionLimit = 0 // Unlimited selection
+        config.filter = .any(of: [.images, .videos])
+        // Use the new fluid picker style if available (iOS 17+), otherwise default
+        if #available(iOS 17.0, *) {
+             config.mode = .default
+        }
+        
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let parent: SystemPicker
+        init(_ parent: SystemPicker) { self.parent = parent }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            parent.isPresented = false
+            let identifiers = results.compactMap { $0.assetIdentifier }
+            if !identifiers.isEmpty {
+                parent.onAssetsPicked(identifiers)
+            }
+        }
+    }
+}
+#elseif os(macOS)
+import AppKit
+
+struct SystemPicker: NSViewControllerRepresentable {
+    @Binding var isPresented: Bool
+    let onAssetsPicked: ([String]) -> Void
+
+    func makeNSViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.selectionLimit = 0 // Unlimited
+        // On macOS, the picker supports search out of the box
+        config.filter = .any(of: [.images, .videos])
+        
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateNSViewController(_ nsViewController: PHPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let parent: SystemPicker
+        init(_ parent: SystemPicker) { self.parent = parent }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            parent.isPresented = false
+            let identifiers = results.compactMap { $0.assetIdentifier }
+            if !identifiers.isEmpty {
+                parent.onAssetsPicked(identifiers)
+            }
+        }
+    }
+}
+#endif

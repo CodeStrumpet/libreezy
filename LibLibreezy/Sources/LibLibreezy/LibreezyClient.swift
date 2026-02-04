@@ -57,6 +57,10 @@ public final class LibreezyClient {
         return assetFetch.fetchAssets(query: query, limit: pageSize)
     }
     
+    public func fetchAssets(localIdentifiers: [String]) async throws -> [LibreezyAsset] {
+        return assetFetch.fetchAssets(withLocalIdentifiers: localIdentifiers)
+    }
+    
     public func resolve(refs: [LibreezyAssetRef]) async throws -> [LibreezyAsset] {
         let ids = refs.map(\.id)
         return assetFetch.fetchAssets(withLocalIdentifiers: ids)
@@ -84,5 +88,16 @@ public final class LibreezyClient {
         options: LibreezyReadOptions = LibreezyReadOptions()
     ) async throws -> LibreezyVideoAccess {
         return try await videoAccess.openVideoAccess(asset: asset, options: options)
+    }
+    
+    public func stageAsset(asset: LibreezyAsset) async throws -> URL {
+        switch asset.ref.mediaType {
+        case .image:
+            return try await imageAccess.stageImage(asset: asset)
+        case .video:
+            return try await videoAccess.stageVideo(asset: asset)
+        @unknown default:
+             throw NSError(domain: "Libreezy", code: -8, userInfo: [NSLocalizedDescriptionKey: "Unsupported media type"])
+        }
     }
 }

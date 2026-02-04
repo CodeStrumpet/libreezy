@@ -2,6 +2,12 @@ import SwiftUI
 import AVKit
 import LibLibreezy
 
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
 struct AssetDetailView: View {
     let asset: LibreezyAsset
     @EnvironmentObject var clientWrapper: ClientWrapper
@@ -24,6 +30,15 @@ struct AssetDetailView: View {
             } else {
                 content
             }
+        }
+        .toolbar {
+             ToolbarItem(placement: .primaryAction) {
+                 Button {
+                     copyPath()
+                 } label: {
+                     Label("Copy Path", systemImage: "doc.on.doc")
+                 }
+             }
         }
         .task {
             await loadContent()
@@ -94,6 +109,26 @@ struct AssetDetailView: View {
             }
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+    
+    private func copyPath() {
+        Task {
+            do {
+                let url = try await clientWrapper.client.stageAsset(asset: asset)
+                let path = url.path
+                print("Staged to: \(path)")
+                
+                #if os(iOS)
+                UIPasteboard.general.string = path
+                #elseif os(macOS)
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(path, forType: .string)
+                #endif
+            } catch {
+                print("Failed to copy path: \(error)")
+                self.error = "Export failed: \(error.localizedDescription)"
+            }
         }
     }
 }
