@@ -1,24 +1,24 @@
-//
-//  ContentView.swift
-//  Libreezy
-//
-//  Created by Paul Mans on 2/4/26.
-//
-
 import SwiftUI
+import LibLibreezy
 
 struct ContentView: View {
+    @EnvironmentObject var clientWrapper: ClientWrapper
+    @State private var authStatus: LibreezyAuthorizationStatus = .notDetermined
+    
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
+        Group {
+            if authStatus == .authorized || authStatus == .limited {
+                LibraryView()
+            } else {
+                OnboardingView(authStatus: $authStatus)
+            }
         }
-        .padding()
+        .task {
+            await checkAuth()
+        }
     }
-}
-
-#Preview {
-    ContentView()
+    
+    private func checkAuth() async {
+        authStatus = await clientWrapper.client.authorizationStatus
+    }
 }

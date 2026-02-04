@@ -1,17 +1,26 @@
-//
-//  LibreezyApp.swift
-//  Libreezy
-//
-//  Created by Paul Mans on 2/4/26.
-//
-
 import SwiftUI
+import Combine
+import LibLibreezy
 
 @main
 struct LibreezyApp: App {
+    // We create the client here and pass it down via environment
+    @StateObject private var clientWrapper = ClientWrapper()
+    
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environmentObject(clientWrapper)
         }
     }
+}
+
+// Simple wrapper to make the actor usable in SwiftUI Environment as an ObservableObject (or just data holder)
+// Validating: LibreezyClient is an actor. We can't make it ObservableObject directly.
+// We'll trust the ViewModel to interact with it.
+// Actually, let's just make a simple ObservableObject that holds the actor.
+
+@MainActor
+class ClientWrapper: ObservableObject {
+    let client = LibreezyClient()
 }
