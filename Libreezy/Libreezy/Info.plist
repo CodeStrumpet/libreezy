@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Libreezy needs access to your photos to demonstrate no-copy access. On iOS, you can select specific photos.</string>
+	<string>Libreezy is designed for Limited Access. Please choose 'Limit Access...' (or 'Select Photos...') to pick specific items to share with the app.</string>
 </dict>
 </plist>

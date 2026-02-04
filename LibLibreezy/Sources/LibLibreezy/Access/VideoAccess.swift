@@ -6,7 +6,7 @@ import Photos
 public final class VideoAccess {
     public init() {}
     
-    public func openVideoAccess(
+    nonisolated public func openVideoAccess(
         asset: LibreezyAsset,
         options: LibreezyReadOptions
     ) async throws -> LibreezyVideoAccess {
