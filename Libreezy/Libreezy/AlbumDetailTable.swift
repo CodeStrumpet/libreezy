@@ -3,7 +3,7 @@ import LibLibreezy
 import Photos
 
 struct AlbumDetailTable: View {
-    let assets: [LibreezyAsset]
+    let assets: LazyAssetCollection
     var isSelectionMode: Bool = false
     @Binding var selectedAssetIds: Set<String>
     
@@ -102,6 +102,12 @@ struct AlbumTableRow: View {
                 }
                 .font(.caption)
                 .foregroundColor(.secondary)
+                // EXIF Row
+                if let meta = metadata, let exif = exifString(from: meta) {
+                    Text(exif)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
             }
             
             Spacer()
@@ -138,5 +144,18 @@ struct AlbumTableRow: View {
         if subtype.contains(.videoHighFrameRate) { types.append("Slo-mo") }
         if subtype.contains(.videoTimelapse) { types.append("Timelapse") }
         return types.joined(separator: ", ")
+    }
+    
+    private func exifString(from meta: LibreezyExtendedMetadata) -> String? {
+        var parts: [String] = []
+        if let iso = meta.iso { parts.append("ISO \(iso)") }
+        if let ss = meta.shutterSpeed {
+            // Simple logic: if < 1 use fraction
+            let speed = ss < 1 && ss > 0 ? String(format: "1/%.0f", 1/ss) : String(format: "%.2g", ss)
+            parts.append("\(speed)s")
+        }
+        if let f = meta.fNumber { parts.append(String(format: "f/%.1f", f)) }
+        
+        return parts.isEmpty ? nil : parts.joined(separator: " • ")
     }
 }

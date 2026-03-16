@@ -23,6 +23,13 @@ struct ContentView: View {
                 OnboardingView(authStatus: $authStatus)
             }
         }
+        .overlay(alignment: .top) {
+            if let error = clientWrapper.errorMessage {
+                ToastView(message: error, type: .error)
+                    .zIndex(1)
+            }
+        }
+        .animation(.easeInOut, value: clientWrapper.errorMessage)
         .task {
             await checkAuth()
         }

@@ -8,14 +8,28 @@ import UIKit
 import AppKit
 #endif
 
+/// The main client for interacting with the Photo Library via Libreezy.
+///
+/// `LibreezyClient` orchestrates access to assets, collections, and library changes.
+/// usage:
+/// ```swift
+/// let client = LibreezyClient()
+/// let assets = try await client.fetchAssets()
+/// ```
 @MainActor
 public final class LibreezyClient {
     private let authManager = LibreezyAuthorizationManager()
     private let assetFetch = AssetFetch()
     private let imageAccess = ImageAccess()
     private let videoAccess = VideoAccess()
+    private let observer = PhotoLibraryObserver()
     
+    /// Creates a new client instance.
     public init() {}
+
+    public var changes: AsyncStream<LibreezyLibraryChange> {
+        return observer.changes
+    }
     
     // MARK: - Authorization
     
@@ -60,6 +74,15 @@ public final class LibreezyClient {
         return assetFetch.fetchAssets(query: query, mediaType: phMediaType, limit: pageSize)
     }
     
+    public func fetchLazyAssets(
+        query: PHFetchOptions? = nil,
+        filter: LibreezyMediaType? = nil
+    ) async throws -> LazyAssetCollection {
+        let phMediaType = filter.flatMap { mapToPHMediaType($0) }
+        let result = assetFetch.fetchAssetsResult(query: query, mediaType: phMediaType, limit: 0)
+        return LazyAssetCollection(fetchResult: result)
+    }
+    
     private func mapToPHMediaType(_ type: LibreezyMediaType) -> PHAssetMediaType? {
         switch type {
         case .image: return .image
@@ -70,7 +93,12 @@ public final class LibreezyClient {
     }
     
     public func fetchAssets(localIdentifiers: [String]) async throws -> [LibreezyAsset] {
-        return assetFetch.fetchAssets(withLocalIdentifiers: localIdentifiers)
+        return assetFetch.fetchAssets(localIdentifiers: localIdentifiers)
+    }
+
+    public func fetchLazyAssets(localIdentifiers: [String]) async throws -> LazyAssetCollection {
+        let result = assetFetch.fetchAssetsResult(localIdentifiers: localIdentifiers)
+        return LazyAssetCollection(fetchResult: result)
     }
     
     public func resolve(refs: [LibreezyAssetRef]) async throws -> [LibreezyAsset] {
@@ -89,6 +117,12 @@ public final class LibreezyClient {
     public func fetchAssets(in collection: LibreezyCollection, filter: LibreezyMediaType? = nil) async throws -> [LibreezyAsset] {
         let phMediaType = filter.flatMap { mapToPHMediaType($0) }
         return assetFetch.fetchAssets(in: collection, mediaType: phMediaType)
+    }
+
+    public func fetchLazyAssets(in collection: LibreezyCollection, filter: LibreezyMediaType? = nil) async throws -> LazyAssetCollection {
+        let phMediaType = filter.flatMap { mapToPHMediaType($0) }
+        let result = assetFetch.fetchAssetsResult(in: collection, mediaType: phMediaType)
+        return LazyAssetCollection(fetchResult: result)
     }
     
     // MARK: - Read Access
@@ -138,12 +172,37 @@ public final class LibreezyClient {
         var fps: Double? = nil
         var codec: String? = nil
         
+        var iso: Int? = nil
+        var shutterSpeed: Double? = nil
+        var fNumber: Double? = nil
+        var focalLength: Double? = nil
+        
         switch asset.ref.mediaType {
         case .image:
-            // For images, approximate or use resource logic if possible
-             let (dataSize, uti) = try await fetchImageMetadata(asset.phAsset)
+             let (dataSize, uti, properties) = try await fetchImageMetadata(asset.phAsset)
              fileSize = dataSize
              codec = uti
+            
+            if let props = properties {
+                if let exif = props["{Exif}"] as? [String: Any] {
+                    if let isos = exif["ISOSpeedRatings"] as? [Int], let first = isos.first {
+                        iso = first
+                    } else if let isoVal = exif["ISOSpeedRatings"] as? Int {
+                        // Sometimes it's a single value
+                        iso = isoVal
+                    }
+                    
+                    if let f = exif["FNumber"] as? Double {
+                        fNumber = f
+                    }
+                    if let ss = exif["ExposureTime"] as? Double {
+                         shutterSpeed = ss
+                    }
+                     if let fl = exif["FocalLength"] as? Double {
+                        focalLength = fl
+                    }
+                }
+            }
             
         case .video:
             let phOptions = PHVideoRequestOptions()
@@ -178,17 +237,32 @@ public final class LibreezyClient {
             break
         }
         
-        return LibreezyExtendedMetadata(filename: filename, fileSize: fileSize, fps: fps, codec: codec)
+        return LibreezyExtendedMetadata(
+            filename: filename,
+            fileSize: fileSize,
+            fps: fps,
+            codec: codec,
+            iso: iso,
+            shutterSpeed: shutterSpeed,
+            fNumber: fNumber,
+            focalLength: focalLength
+        )
     }
     
     // Helper for image metadata
-    nonisolated private func fetchImageMetadata(_ phAsset: PHAsset) async throws -> (Int64, String?) {
+    nonisolated private func fetchImageMetadata(_ phAsset: PHAsset) async throws -> (Int64, String?, [String: Any]?) {
         let options = PHImageRequestOptions()
         options.isNetworkAccessAllowed = true
         return try await withCheckedThrowingContinuation { continuation in
-            PHImageManager.default().requestImageDataAndOrientation(for: phAsset, options: options) { data, uti, _, _ in
+            PHImageManager.default().requestImageDataAndOrientation(for: phAsset, options: options) { data, uti, orientation, info in
                 let size = Int64(data?.count ?? 0)
-                continuation.resume(returning: (size, uti as String?))
+                var properties: [String: Any]? = nil
+                
+                if let data = data, let source = CGImageSourceCreateWithData(data as CFData, nil) {
+                    properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
+                }
+                
+                continuation.resume(returning: (size, uti as String?, properties))
             }
         }
     }

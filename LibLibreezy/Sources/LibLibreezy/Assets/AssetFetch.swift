@@ -5,11 +5,11 @@ import Photos
 public final class AssetFetch {
     public init() {}
     
-    public func fetchAssets(
+    public func fetchAssetsResult(
         query: PHFetchOptions? = nil,
         mediaType: PHAssetMediaType? = nil,
         limit: Int = 0
-    ) -> [LibreezyAsset] {
+    ) -> PHFetchResult<PHAsset> {
         let options = query ?? PHFetchOptions()
         if let mediaType = mediaType {
             let mediaTypePredicate = NSPredicate(format: "mediaType = %d", mediaType.rawValue)
@@ -27,7 +27,15 @@ public final class AssetFetch {
             options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         }
         
-        let result = PHAsset.fetchAssets(with: options)
+        return PHAsset.fetchAssets(with: options)
+    }
+
+    public func fetchAssets(
+        query: PHFetchOptions? = nil,
+        mediaType: PHAssetMediaType? = nil,
+        limit: Int = 0
+    ) -> [LibreezyAsset] {
+        let result = fetchAssetsResult(query: query, mediaType: mediaType, limit: limit)
         var assets: [LibreezyAsset] = []
         
         // This iteration is fast enough for hundreds of items but for thousands we might want to lazy load.
@@ -64,7 +72,7 @@ public final class AssetFetch {
         return collections
     }
     
-    public func fetchAssets(in collection: LibreezyCollection, mediaType: PHAssetMediaType? = nil, limit: Int = 0) -> [LibreezyAsset] {
+    public func fetchAssetsResult(in collection: LibreezyCollection, mediaType: PHAssetMediaType? = nil, limit: Int = 0) -> PHFetchResult<PHAsset> {
         let options = PHFetchOptions()
         if let mediaType = mediaType {
             options.predicate = NSPredicate(format: "mediaType = %d", mediaType.rawValue)
@@ -74,9 +82,26 @@ public final class AssetFetch {
         }
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         
-        let result = PHAsset.fetchAssets(in: collection.phCollection, options: options)
+        return PHAsset.fetchAssets(in: collection.phCollection, options: options)
+    }
+
+    public func fetchAssets(in collection: LibreezyCollection, mediaType: PHAssetMediaType? = nil, limit: Int = 0) -> [LibreezyAsset] {
+        let result = fetchAssetsResult(in: collection, mediaType: mediaType, limit: limit)
         var assets: [LibreezyAsset] = []
         
+        result.enumerateObjects { phAsset, _, _ in
+            assets.append(LibreezyAsset(phAsset: phAsset))
+        }
+        return assets
+    }
+
+    public func fetchAssetsResult(localIdentifiers: [String]) -> PHFetchResult<PHAsset> {
+        return PHAsset.fetchAssets(withLocalIdentifiers: localIdentifiers, options: nil)
+    }
+
+    public func fetchAssets(localIdentifiers: [String]) -> [LibreezyAsset] {
+        let result = fetchAssetsResult(localIdentifiers: localIdentifiers)
+        var assets: [LibreezyAsset] = []
         result.enumerateObjects { phAsset, _, _ in
             assets.append(LibreezyAsset(phAsset: phAsset))
         }

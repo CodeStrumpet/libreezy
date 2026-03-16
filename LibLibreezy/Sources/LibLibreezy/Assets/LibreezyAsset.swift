@@ -43,4 +43,10 @@ public struct LibreezyExtendedMetadata: Sendable {
     public let fileSize: Int64
     public let fps: Double?
     public let codec: String? // e.g. HEVC, JPEG
+    
+    // EXIF
+    public let iso: Int?
+    public let shutterSpeed: Double?
+    public let fNumber: Double?
+    public let focalLength: Double?
 }

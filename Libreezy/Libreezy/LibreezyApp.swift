@@ -23,4 +23,17 @@ struct LibreezyApp: App {
 @MainActor
 class ClientWrapper: ObservableObject {
     let client = LibreezyClient()
+    
+    @Published var errorMessage: String?
+    
+    func showError(_ message: String) {
+        self.errorMessage = message
+        // Auto-dismiss after 3 seconds
+        Task {
+            try? await Task.sleep(nanoseconds: 3 * 1_000_000_000)
+            if self.errorMessage == message {
+                self.errorMessage = nil
+            }
+        }
+    }
 }

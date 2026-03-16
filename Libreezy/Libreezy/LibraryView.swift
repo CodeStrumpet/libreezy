@@ -9,7 +9,7 @@ import AppKit
 
 struct LibraryView: View {
     @EnvironmentObject var clientWrapper: ClientWrapper
-    @State private var assets: [LibreezyAsset] = []
+    @State private var assets: LazyAssetCollection?
     
     // Optional collection to filter by (if nil, show all)
     var collection: LibreezyCollection?
@@ -36,32 +36,47 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if viewMode == .grid {
-                    ScrollView {
-                        LazyVGrid(columns: columns, spacing: 2) {
-                            ForEach(assets) { asset in
-                                ZStack(alignment: .bottomTrailing) {
-                                    if isSelectionMode {
-                                        AssetThumbnail(asset: asset)
-                                            .onTapGesture { toggleSelection(for: asset) }
-                                    } else {
-                                        NavigationLink(destination: AssetDetailView(asset: asset)) {
+                if let assets = assets {
+                    if viewMode == .grid {
+                        ScrollView {
+                            LazyVGrid(columns: columns, spacing: 2) {
+                                ForEach(assets) { asset in
+                                    ZStack(alignment: .bottomTrailing) {
+                                        if isSelectionMode {
                                             AssetThumbnail(asset: asset)
+                                                .onTapGesture { toggleSelection(for: asset) }
+                                                .onDrag {
+                                                    return NSItemProvider(object: asset.id as NSString)
+                                                }
+                                        } else {
+                                            NavigationLink(destination: AssetDetailView(asset: asset)) {
+                                                AssetThumbnail(asset: asset)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .onDrag {
+                                                return NSItemProvider(object: asset.id as NSString)
+                                            }
                                         }
-                                    }
-                                    
-                                    if isSelectionMode {
-                                        Image(systemName: selectedAssetIds.contains(asset.id) ? "checkmark.circle.fill" : "circle")
-                                            .foregroundColor(selectedAssetIds.contains(asset.id) ? .blue : .white)
-                                            .background(Circle().fill(Color.black.opacity(0.3)))
-                                            .padding(4)
+                                        
+                                        if isSelectionMode {
+                                            Image(systemName: selectedAssetIds.contains(asset.id) ? "checkmark.circle.fill" : "circle")
+                                                .foregroundColor(selectedAssetIds.contains(asset.id) ? .blue : .white)
+                                                .background(Circle().fill(Color.black.opacity(0.3)))
+                                                .padding(4)
+                                        }
                                     }
                                 }
                             }
                         }
+                    } else {
+                        AlbumDetailTable(assets: assets, isSelectionMode: isSelectionMode, selectedAssetIds: $selectedAssetIds)
                     }
                 } else {
-                    AlbumDetailTable(assets: assets, isSelectionMode: isSelectionMode, selectedAssetIds: $selectedAssetIds)
+                     VStack {
+                        ProgressView()
+                        Text("Loading Library...")
+                            .foregroundColor(.secondary)
+                    }
                 }
             }
             .navigationTitle(navigationTitle)
@@ -82,8 +97,11 @@ struct LibraryView: View {
                             // Select All / Deselect All
                             Menu {
                                 Button("Select All") {
-                                    let allIds = assets.map(\.id)
-                                    selectedAssetIds = Set(allIds)
+                                    if let assets = assets {
+                                        // This triggers full iteration, which is intentional for Select All
+                                        let allIds = assets.map(\.id)
+                                        selectedAssetIds = Set(allIds)
+                                    }
                                 }
                                 Button("Deselect All") {
                                     selectedAssetIds.removeAll()
@@ -135,6 +153,13 @@ struct LibraryView: View {
             .task {
                 await loadAssets()
             }
+            .task {
+                for await _ in clientWrapper.client.changes {
+                    // Debounce? For now just reload.
+                    // Ideally we check if the change affects US, but we don't know that yet.
+                    await loadAssets()
+                }
+            }
             .onChange(of: filter) { _ in
                 Task { await loadAssets() }
             }
@@ -164,17 +189,18 @@ struct LibraryView: View {
             if let ids = ids {
                 // If IDs provided (from picker), fetch those specifically (ignoring filter for simplicity, or should applied?)
                 // Usually picker result is explicit.
-                let results = try await clientWrapper.client.fetchAssets(localIdentifiers: ids)
+                let results = try await clientWrapper.client.fetchLazyAssets(localIdentifiers: ids)
                 assets = results
             } else if let collection = collection {
                 // If viewing a specific album
-                assets = try await clientWrapper.client.fetchAssets(in: collection, filter: filter)
+                assets = try await clientWrapper.client.fetchLazyAssets(in: collection, filter: filter)
             } else {
                 // Default fetch (All Photos)
-                assets = try await clientWrapper.client.fetchAssets(query: nil, filter: filter, pageSize: 0)
+                assets = try await clientWrapper.client.fetchLazyAssets(query: nil, filter: filter)
             }
         } catch {
             print("Failed to fetch assets: \(error)")
+            clientWrapper.showError("Failed to load library")
         }
     }
 }
